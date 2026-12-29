@@ -29,20 +29,27 @@ export default function RecipeForm({ recipe }) {
     setUploading(true);
     try {
       for (const file of [...files].slice(0, MAX_PHOTOS - form.photos.length)) {
-        const s = await signUpload();
+        const s = await signUpload().catch(() => {
+          throw new Error('Refresh the page and try again.');
+        });
+        if (!s) throw new Error('Open your profile under My Recipes again.');
+        if (!s.cloud || !s.apiKey) throw new Error('Cloudinary is not set up (check CLOUDINARY_URL).');
+        const small = await shrink(file).catch(() => {
+          throw new Error('This phone could not read the picture.');
+        });
         const body = new FormData();
-        body.append('file', await shrink(file));
+        body.append('file', small, 'photo.jpg');
         body.append('api_key', s.apiKey);
         body.append('timestamp', s.timestamp);
         body.append('folder', s.folder);
         body.append('signature', s.signature);
         const res = await fetch(`https://api.cloudinary.com/v1_1/${s.cloud}/image/upload`, { method: 'POST', body });
-        if (!res.ok) throw new Error();
-        const { secure_url } = await res.json();
-        setForm((f) => ({ ...f, photos: [...f.photos, secure_url] }));
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(`Cloudinary said: ${data.error?.message || res.status}`);
+        setForm((f) => ({ ...f, photos: [...f.photos, data.secure_url] }));
       }
-    } catch {
-      setError('A photo did not upload. Please try again.');
+    } catch (e) {
+      setError(`Photo did not upload. ${e.message}`);
     }
     setUploading(false);
   }
@@ -91,6 +98,7 @@ export default function RecipeForm({ recipe }) {
         disabled={uploading || form.photos.length >= MAX_PHOTOS}
         onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
       {uploading && <p role="status">Uploading…</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="wrap" style={{ marginTop: 8 }}>
         {form.photos.map((url) => (
           <div key={url}>
